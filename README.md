@@ -2,20 +2,20 @@
 
 [![CI](https://github.com/chirag902/MeaningIt/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chirag902/MeaningIt/actions/workflows/ci.yml)
 
-**Translation that doesn't make you pick a mode.**
+**Know what they’ll hear before you send it.**
 
-Type it, say it, photograph it, or hold a two-way conversation, all in one place. Then practice the language with an AI tutor that corrects you.
+Write important messages in another language with a read-back before sharing, and get plain summaries of documents you receive.
 
 [Live link: https://meaning-it.vercel.app/]
 
-![MeaningIt screenshot](docs/Meaning-It.png)
+![MeaningIt screenshot](docs/MeaningIt.png)
 
 <!-- Add after deploying: replace the links above and add a screenshot or GIF -->
 <!-- ![MeaningIt demo](docs/demo.gif) -->
 
 ## The problem
 
-Most translation tools make you choose a mode first: paste text here, scan there, speak somewhere else. MeaningIt puts text, voice, conversation, and camera in one interface, and keeps language learning one tap away.
+Most translation tools make you choose a mode first: paste text here, scan there, speak somewhere else. MeaningIt puts text, voice, conversation, documents, and camera in one interface, and keeps language learning one tap away.
 
 ## How it works
 
