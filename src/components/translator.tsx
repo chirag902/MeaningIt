@@ -10,20 +10,19 @@ import {
   Volume2,
   Info,
   Lightbulb,
-  Zap,
   Shield,
   Trash2,
+  Share2,
+  UserRound,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { SavedPhrases } from '@/components/saved-phrases';
+import { DocSummary } from '@/components/doc-summary';
+import { SendFlow } from '@/components/send-flow';
+import { cn } from '@/lib/utils';
+import { LanguageSelect } from '@/components/language-select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
@@ -71,7 +70,7 @@ const GamificationProfile = dynamic(
   { ssr: false, loading: () => <TabLoading /> },
 );
 const TAB_TRIGGER_CLASS =
-  'min-h-11 rounded-none border-b-2 border-transparent px-1 text-xs font-medium text-muted-foreground shadow-none transition-colors data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none sm:px-3 sm:text-sm';
+  'min-h-11 rounded-none border-b-2 border-transparent px-1 text-xs font-medium text-muted-foreground shadow-none transition-colors data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none sm:px-3 sm:text-sm md:min-h-12 md:text-base';
 /* -------------------------------------------------------------------------- */
 /* Configuration                                                              */
 /* -------------------------------------------------------------------------- */
@@ -80,7 +79,9 @@ const MAX_SOURCE_TEXT_LENGTH = 5_000;
 const DRAFT_KEY = 'meaningit:draft';
 const PAIR_KEY = 'meaningit:pair';
 // Every pause in typing costs one AI request, so wait a little longer.
-const AUTO_TRANSLATE_DEBOUNCE_MS = 900;
+const AUTO_TRANSLATE_DEBOUNCE_MS = 500;
+// A finished sentence is translated almost at once.
+const SENTENCE_END = /[.?!।]\s*$/;
 const RATE_LIMIT_COOLDOWN_MS = 10_000;
 const ERROR_TOAST_DEDUPE_MS = 5_000;
 const MAX_SUGGESTIONS = 5;
@@ -103,7 +104,7 @@ const findLang = (base: string) =>
 
 export function Translator() {
   const [sourceLang, setSourceLang] = React.useState('auto');
-  const [targetLang, setTargetLang] = React.useState('es-ES');
+  const [targetLang, setTargetLang] = React.useState('hi-IN');
   const [pairReady, setPairReady] = React.useState(false);
   const [sourceText, setSourceText] = React.useState('');
   const [translatedText, setTranslatedText] = React.useState('');
@@ -111,10 +112,22 @@ export function Translator() {
   const [isTranslating, setIsTranslating] = React.useState(false);
   const [toneAnalysis, setToneAnalysis] = React.useState<string | null>(null);
   const [toneSuggestions, setToneSuggestions] = React.useState<string[]>([]);
-  const [isSpeedBoosted, setIsSpeedBoosted] = React.useState(false);
+  const [register, setRegister] = React.useState<'' | 'casual' | 'respectful' | 'formal'>('');
+  const [romanization, setRomanization] = React.useState<{ of: string; text: string } | null>(null);
+  const [caution, setCaution] = React.useState('');
+  const [tab, setTab] = React.useState('send');
+  const [isAnalyzing, setIsAnalyzing] = React.useState(false);
   const [isPrivateMode, setIsPrivateMode] = React.useState(false);
   // Bumped when a rate-limit cooldown ends, to re-run the auto-translation.
   const [retryTick, setRetryTick] = React.useState(0);
+
+  // Back-translation, tied to the exact translation it was made from.
+  const [check, setCheck] = React.useState<{ of: string; text: string } | null>(null);
+  const [isChecking, setIsChecking] = React.useState(false);
+  const detectedCode = languages.find(
+    (l) => l.name.toLowerCase() === detectedLangName?.toLowerCase(),
+  )?.code;
+  const swapSource = sourceLang === 'auto' ? detectedCode : sourceLang;
 
   const { toast } = useToast();
   const { logTextTranslation, logImageTranslation, logTutorMessage } = useGamification();
@@ -210,7 +223,7 @@ React.useEffect(() => {
   // Latest values for async code, so callbacks never need them as dependencies.
   const sourceLangRef = React.useRef(sourceLang);
   const targetLangRef = React.useRef(targetLang);
-  const speedBoostedRef = React.useRef(isSpeedBoosted);
+  const registerRef = React.useRef(register);
   const privateModeRef = React.useRef(isPrivateMode);
   const toastRef = React.useRef(toast);
   const logTextTranslationRef = React.useRef(logTextTranslation);
@@ -220,7 +233,7 @@ React.useEffect(() => {
   React.useEffect(() => {
     sourceLangRef.current = sourceLang;
     targetLangRef.current = targetLang;
-    speedBoostedRef.current = isSpeedBoosted;
+    registerRef.current = register;
     privateModeRef.current = isPrivateMode;
     toastRef.current = toast;
     logTextTranslationRef.current = logTextTranslation;
@@ -294,10 +307,10 @@ React.useEffect(() => {
 
       const currentSource = sourceLangRef.current;
       const currentTarget = targetLangRef.current;
-      const boosted = speedBoostedRef.current;
+      const tone = registerRef.current;
 
-      // Skip identical requests (same text, languages and mode).
-      const key = `${currentSource}|${currentTarget}|${boosted ? 1 : 0}|${text}`;
+      // Skip identical requests (same text, languages and tone).
+      const key = `${currentSource}|${currentTarget}|${tone}|${text}`;
       if (key === lastKeyRef.current) return;
 
       // During a rate-limit cooldown, wait: the retry tick re-runs this later.
@@ -312,7 +325,10 @@ React.useEffect(() => {
           text,
           sourceLanguage: currentSource === 'auto' ? 'auto' : getLanguageName(currentSource),
           targetLanguage: getLanguageName(currentTarget),
-          isSpeedBoosted: boosted,
+          isSpeedBoosted: false,
+          analyze: false,
+          register: tone || undefined,
+          isPrivate: privateModeRef.current,
         });
 
         // Ignore stale responses from older requests.
@@ -322,7 +338,9 @@ React.useEffect(() => {
           const translation = result.translation?.trim() ?? '';
 
           setTranslatedText(translation);
+          setIsAnalyzing(false);
           setDetectedLangName(result.detectedLanguageName?.trim() || null);
+          setRomanization(null);
           setToneAnalysis(result.toneAnalysis?.trim() || null);
           setToneSuggestions(
             Array.isArray(result.suggestions)
@@ -390,14 +408,14 @@ React.useEffect(() => {
 
   const timer = setTimeout(() => {
     void performTranslation(sourceText);
-  }, AUTO_TRANSLATE_DEBOUNCE_MS);
+  }, SENTENCE_END.test(sourceText) ? 100 : AUTO_TRANSLATE_DEBOUNCE_MS);
 
   return () => clearTimeout(timer);
 }, [
   sourceText,
   sourceLang,
   targetLang,
-  isSpeedBoosted,
+  register,
   retryTick,
   isOnline, // ADDED
   performTranslation,
@@ -427,8 +445,56 @@ React.useEffect(() => {
 
   /* ------------------------------ Handlers ------------------------------- */
 
+  const handleMeaningCheck = async () => {
+    const of = translatedText;
+    setIsChecking(true);
+    try {
+      const result = await handleTranslation({
+        text: of,
+        sourceLanguage: getLanguageName(targetLang),
+        targetLanguage:
+          sourceLang === 'auto' ? detectedLangName ?? 'English' : getLanguageName(sourceLang),
+        isSpeedBoosted: true,
+        isPrivate: isPrivateMode,
+      });
+      if (result.success) setCheck({ of, text: result.translation });
+      else notifyError('Meaning check failed', result.error);
+    } catch {
+      notifyError('Meaning check failed', 'Please try again.');
+    } finally {
+      setIsChecking(false);
+    }
+  };
+
+  const handleAnalyze = async () => {
+    const requestId = ++requestIdRef.current;
+    setIsAnalyzing(true);
+    try {
+      const result = await handleTranslation({
+        text: sourceText.trim(),
+        sourceLanguage: sourceLang === 'auto' ? 'auto' : getLanguageName(sourceLang),
+        targetLanguage: getLanguageName(targetLang),
+        analyze: true,
+        register: register || undefined,
+        isPrivate: isPrivateMode,
+      });
+      if (requestId !== requestIdRef.current) return;
+      if (!result.success) return notifyError('Could not get details', result.error);
+      // Show the translation these details were written for.
+      setTranslatedText(result.translation);
+      setToneAnalysis(result.toneAnalysis || null);
+      setToneSuggestions(result.suggestions);
+      setRomanization({ of: result.translation, text: result.romanization ?? '' });
+      setCaution(result.caution ?? '');
+    } catch {
+      notifyError('Could not get details', 'Please try again.');
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
   const handleSwapLanguages = React.useCallback(() => {
-    if (sourceLang === 'auto') {
+    if (!swapSource) {
       toastRef.current({
         title: "Can't swap from Auto-detect",
         description: 'Please select a specific source language before swapping.',
@@ -442,14 +508,14 @@ React.useEffect(() => {
     lastKeyRef.current = '';
 
     setSourceLang(targetLang);
-    setTargetLang(sourceLang);
+    setTargetLang(swapSource);
     // The auto-translation effect translates the swapped text.
     setSourceText(translatedText.trim() ? translatedText : '');
     setDetectedLangName(null);
     setToneAnalysis(null);
     setToneSuggestions([]);
     setIsTranslating(false);
-  }, [abortListening, sourceLang, targetLang, translatedText]);
+  }, [abortListening, swapSource, targetLang, translatedText]);
 
   const handleCopyToClipboard = React.useCallback(async () => {
     const text = translatedText.trim();
@@ -545,34 +611,24 @@ React.useEffect(() => {
   /* -------------------------------- Render ------------------------------- */
 
   return (
-    <Card className="mx-auto w-full max-w-4xl rounded-2xl border bg-card shadow-card">
-      <CardHeader className="border-b p-4">
-        <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
-          {/* Source language */}
-          <Select
+    <Card className="mx-auto w-full max-w-4xl rounded-2xl lg:max-w-6xl border-0 bg-card shadow-none sm:border sm:shadow-card">
+      <CardHeader className={cn('border-b p-4', tab === 'docs' && 'hidden')}>
+        <div className="flex items-center justify-center gap-2 sm:gap-4">
+          {tab === 'send' ? (
+            <span className="text-sm font-medium">Their language</span>
+          ) : (
+            <>
+          <LanguageSelect
+            label="Source language"
+            allowAuto
+            remember={!isPrivateMode}
             value={sourceLang}
-            onValueChange={(value) => {
-              if (!value) return;
-
+            onChange={(value) => {
               abortListening();
               setSourceLang(value);
               setDetectedLangName(null);
             }}
-          >
-            <SelectTrigger className="w-full sm:w-[200px]" aria-label="Source language">
-              <SelectValue placeholder="Source Language" />
-            </SelectTrigger>
-
-            <SelectContent>
-              {languages.map((language) => (
-                <SelectItem key={language.code} value={language.code}>
-                  {language.nativeName
-  ? `${language.name} · ${language.nativeName}`
-  : language.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
 
           {/* Swap */}
           <Button
@@ -581,41 +637,34 @@ React.useEffect(() => {
             size="icon"
             onClick={handleSwapLanguages}
             className="shrink-0"
-            disabled={sourceLang === 'auto' || isTranslating}
+            disabled={!swapSource || isTranslating}
             aria-label="Swap source and target languages"
             title="Swap languages"
           >
             <ArrowRightLeft className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
           </Button>
 
-          {/* Target language */}
-          <Select
-            value={targetLang}
-            onValueChange={(value) => {
-              if (value) setTargetLang(value);
-            }}
-          >
-            <SelectTrigger className="w-full sm:w-[200px]" aria-label="Target language">
-              <SelectValue placeholder="Target Language" />
-            </SelectTrigger>
+            </>
+          )}
 
-            <SelectContent>
-              {languages.map(
-                (language) =>
-                  language.code !== 'auto' && (
-                    <SelectItem key={language.code} value={language.code}>
-                      {language.name}
-                    </SelectItem>
-                  ),
-              )}
-            </SelectContent>
-          </Select>
+          <LanguageSelect
+            label="Target language"
+            remember={!isPrivateMode}
+            value={targetLang}
+            onChange={setTargetLang}
+          />
         </div>
       </CardHeader>
 
       <CardContent className="p-0">
-        <Tabs defaultValue="text" className="w-full pb-24 md:pb-0">
-        <TabsList className="fixed inset-x-0 bottom-0 z-50 mx-0 mt-0 grid h-auto w-full max-w-none grid-cols-5 rounded-none border-t border-b-0 bg-card p-0 pb-[env(safe-area-inset-bottom)] shadow-sm md:static md:mx-auto md:mt-4 md:w-full md:max-w-lg md:border-b md:border-t-0 md:bg-transparent md:pb-0 md:shadow-none">
+        <Tabs value={tab} onValueChange={setTab} className="w-full pb-24 md:pb-0">
+        <TabsList className="fixed inset-x-0 bottom-0 z-50 mx-0 mt-0 grid h-auto w-full max-w-none grid-cols-[repeat(6,1fr)_auto] rounded-none border-t border-b-0 bg-card p-0 pb-[env(safe-area-inset-bottom)] shadow-sm md:static md:mx-auto md:mt-4 md:w-full md:max-w-3xl md:border-b md:border-t-0 md:bg-transparent md:pb-0 md:shadow-none">
+  <TabsTrigger value="send" className={TAB_TRIGGER_CLASS}>
+    Send
+  </TabsTrigger>
+  <TabsTrigger value="docs" className={TAB_TRIGGER_CLASS}>
+    Docs
+  </TabsTrigger>
   <TabsTrigger value="text" className={TAB_TRIGGER_CLASS}>
     Text
   </TabsTrigger>
@@ -632,13 +681,21 @@ React.useEffect(() => {
     Tutor
   </TabsTrigger>
 
-  <TabsTrigger value="profile" className={TAB_TRIGGER_CLASS}>
-    Profile
+  <TabsTrigger value="profile" className={`${TAB_TRIGGER_CLASS} px-5`} aria-label="Profile">
+    <UserRound className="h-4 w-4" aria-hidden="true" />
   </TabsTrigger>
 </TabsList>
 
           {/* ==================== TEXT ==================== */}
-          <TabsContent value="text" className="p-6">
+          {/* Kept mounted so a draft or summary survives a tab switch. */}
+          <TabsContent value="send" forceMount className="p-4 data-[state=inactive]:hidden sm:p-6">
+          <SendFlow theirLanguage={getLanguageName(targetLang)} languageCode={targetLang} isPrivate={isPrivateMode} />
+          </TabsContent>
+          <TabsContent value="docs" forceMount className="p-4 data-[state=inactive]:hidden sm:p-6">
+            <DocSummary />
+          </TabsContent>
+
+          <TabsContent value="text" className="p-4 sm:p-6">
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
               {/* Source panel */}
                 <div className="flex min-w-0 flex-col gap-4">
@@ -672,6 +729,7 @@ React.useEffect(() => {
                     maxLength={MAX_SOURCE_TEXT_LENGTH}
                     className="h-48 resize-none bg-transparent text-base"
                     aria-label="Text to translate"
+                    dir="auto"
                     aria-describedby="translator-source-help"
                   />
 
@@ -750,27 +808,11 @@ React.useEffect(() => {
                       </Label>
                     </div>
 
-                    <div className="flex items-center space-x-2">
-                      <Switch
-                        id="speed-boost"
-                        checked={isSpeedBoosted}
-                        onCheckedChange={setIsSpeedBoosted}
-                        aria-label="Translation speed boost"
-                      />
-
-                      <Label
-                        htmlFor="speed-boost"
-                        className="flex cursor-pointer items-center gap-1.5"
-                      >
-                        <Zap className="h-4 w-4 text-amber-500" aria-hidden="true" />
-                        <span className="text-sm font-medium">Boost</span>
-                      </Label>
-                    </div>
                   </div>
                 </div>
 
                 {/* Tone analysis */}
-                {!isSpeedBoosted && toneAnalysis && (
+                {toneAnalysis && (
                   
                   <Card className="overflow-hidden border-dashed bg-muted/30 p-3">
                     <CardContent className="p-0">
@@ -787,7 +829,7 @@ React.useEffect(() => {
                         <div className="mt-3 border-t border-dashed pt-3">
                           <div className="flex items-start gap-3">
                             <Lightbulb
-                              className="mt-0.5 h-5 w-5 shrink-0 text-amber-500"
+                              className="mt-0.5 h-5 w-5 shrink-0 text-primary"
                               aria-hidden="true"
                             />
 
@@ -830,9 +872,17 @@ React.useEffect(() => {
                   readOnly
                  className="h-48 resize-none bg-muted/50 text-lg leading-relaxed"
                   aria-label="Translated text"
+                  dir="auto"
+                  lang={targetLang}
                 />
 
-                <div className="flex h-10 items-center gap-2">
+                {romanization?.of === translatedText && romanization.text && (
+                  <p className="break-words text-sm italic text-muted-foreground" lang="und-Latn">
+                    {romanization.text}
+                  </p>
+                )}
+
+                <div className="flex justify-end gap-2">
                   <Button
                     type="button"
                     onClick={() => {
@@ -866,6 +916,23 @@ React.useEffect(() => {
                   {translatedText && (
                     <Button
                       type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label="Share translation"
+                      title="Share"
+                      onClick={() => {
+                        // A cancelled share sheet rejects; nothing to report.
+                        if (navigator.share) void navigator.share({ text: translatedText }).catch(() => {});
+                        else void handleCopyToClipboard();
+                      }}
+                    >
+                      <Share2 className="h-5 w-5" aria-hidden="true" />
+                    </Button>
+                  )}
+
+                  {translatedText && (
+                    <Button
+                      type="button"
                       onClick={handleClearText}
                       variant="ghost"
                       size="icon"
@@ -875,7 +942,76 @@ React.useEffect(() => {
                       <Trash2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                     </Button>
                   )}
+
                 </div>
+
+                <fieldset>
+                  <legend className="sr-only">Tone of the translation</legend>
+                  <div className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1">
+                    {(
+                      [
+                        ['', 'Natural'],
+                        ['casual', 'Casual'],
+                        ['respectful', 'Respectful'],
+                        ['formal', 'Formal'],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <label key={label} className="min-w-0 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="register"
+                          className="peer sr-only"
+                          checked={register === value}
+                          onChange={() => setRegister(value)}
+                        />
+                        <span className="flex min-h-10 items-center justify-center rounded-lg text-xs text-muted-foreground transition-colors peer-checked:bg-card peer-checked:font-semibold peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring sm:text-sm">
+                          {label}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+
+                {translatedText && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11"
+                      disabled={isChecking || isTranslating || !isOnline}
+                      onClick={() => void handleMeaningCheck()}
+                    >
+                      {isChecking ? 'Checking…' : 'Check meaning'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11"
+                      disabled={isAnalyzing || isTranslating || !isOnline}
+                      onClick={() => void handleAnalyze()}
+                    >
+                      {isAnalyzing ? 'Loading…' : 'Tone & sound'}
+                    </Button>
+                  </div>
+                )}
+
+                {romanization?.of === translatedText && caution && (
+                  <p className="rounded-xl bg-muted px-3 py-2 text-sm" role="status">{caution}</p>
+                )}
+
+                <SavedPhrases
+                  canSave={!isPrivateMode && !isTranslating}
+                  current={{ source: sourceText.trim(), translation: translatedText, lang: targetLang }}
+                />
+
+                {check && check.of === translatedText && (
+                  <div className="border-l-2 border-primary pl-3" role="status">
+                    <p className="text-xs text-muted-foreground">
+                      Reads back as (AI check, not a guarantee)
+                    </p>
+                    <p className="mt-1 break-words" dir="auto">{check.text}</p>
+                  </div>
+                )}
               </div>
             </div>
           </TabsContent>
@@ -890,7 +1026,10 @@ React.useEffect(() => {
 
           {/* ==================== LIVE ==================== */}
           <TabsContent value="live" className="p-6">
-            <LiveTranslator lang1={sourceLang} lang2={targetLang} />
+            <LiveTranslator
+              lang1={swapSource ?? (targetLang.startsWith('en') ? 'hi-IN' : 'en-US')}
+              lang2={targetLang}
+            />
           </TabsContent>
 
           {/* ==================== TUTOR ==================== */}

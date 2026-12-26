@@ -63,4 +63,12 @@ keys/
 *.pem
 *-credentials.json
 service-account*.json
-google-vision.json
+google-vision.json*
+*.zip
+*.patch
+MeaningIt-backup*
+.env
+.env.*
+firebase-debug.log
+test-results/
+test-results/

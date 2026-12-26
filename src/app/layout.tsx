@@ -1,32 +1,25 @@
 import type { Metadata, Viewport } from 'next';
-import { Instrument_Serif } from 'next/font/google';
+import { Anek_Devanagari, Anek_Latin, Instrument_Serif } from 'next/font/google';
 
 import './globals.css';
 
 import { ThemeProvider } from '@/components/theme-provider';
 import { Toaster } from '@/components/ui/toaster';
 import { cn } from '@/lib/utils';
+import { getSiteUrl } from '@/lib/site-url';
 import { OfflineBanner } from '@/components/offline-banner';
 
-// Urbanist is a variable font: omitting `weight` loads one file instead of six.
+const fontSans = Anek_Latin({ subsets: ['latin', 'latin-ext'], variable: '--font-sans', display: 'swap' });
+// Not preloaded: downloaded only when Devanagari text is on screen.
+const fontIndic = Anek_Devanagari({ subsets: ['devanagari'], variable: '--font-indic', display: 'swap', preload: false });
 const fontDisplay = Instrument_Serif({ subsets: ['latin'], weight: '400', variable: '--font-display', display: 'swap' });
 
 const APP_NAME = 'MeaningIt';
-const APP_TITLE = 'MeaningIt — AI-Powered Multilingual Translator';
+const APP_TITLE = 'MeaningIt — Know what they’ll hear before you send it';
 const APP_DESCRIPTION =
-  'Translate text, voice, live conversations and images across many languages, and practice with an AI language tutor.';
+  'Write important messages in another language with a read-back before sharing, and get plain summaries of documents you receive.';
 
-/** Public URL of the deployed site. Set NEXT_PUBLIC_SITE_URL in production. */
-function getSiteUrl(): URL {
-  const raw = process.env.NEXT_PUBLIC_SITE_URL?.trim();
 
-  try {
-    return new URL(raw || 'http://localhost:3000');
-  } catch {
-    // A malformed value must not break the build.
-    return new URL('http://localhost:3000');
-  }
-}
 
 export const metadata: Metadata = {
   metadataBase: getSiteUrl(),
@@ -96,12 +89,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={cn(fontSans.variable, fontIndic.variable, fontDisplay.variable)} suppressHydrationWarning>
       <body
         className={cn(
           'min-h-dvh bg-background font-sans antialiased',
           'selection:bg-primary/20 selection:text-foreground',
-          fontDisplay.variable,
         )}
       >
         <ThemeProvider

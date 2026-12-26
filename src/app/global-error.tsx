@@ -24,7 +24,7 @@ export default function GlobalError({
           alignItems: 'center',
           justifyContent: 'center',
           gap: 16,
-          minHeight: '100dvh',
+          minHeight: '100svh',
           padding: 24,
           textAlign: 'center',
         }}

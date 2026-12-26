@@ -51,6 +51,8 @@ const TranslateInputSchema = z.object({
   sourceLanguage: z.string().min(1, 'Source language is required.').max(MAX_LANGUAGE_LENGTH),
   targetLanguage: z.string().min(1, 'Target language is required.').max(MAX_LANGUAGE_LENGTH),
   isSpeedBoosted: z.boolean().optional(),
+  analyze: z.boolean().optional(),
+  register: z.enum(['casual', 'respectful', 'formal']).optional(),
 });
 
 export type TranslateWithSlangInput = z.input<typeof TranslateInputSchema>;
@@ -61,6 +63,8 @@ export type TranslateWithSlangOutput = {
   detectedLanguageCode?: string;
   toneAnalysis?: string;
   suggestions?: string[];
+  romanization?: string;
+  caution?: string;
 };
 
 /* -------------------------------------------------------------------------- */
@@ -89,10 +93,11 @@ function buildSystemPrompt(
   targetLanguage: string,
   sourceLanguage: string | null,
   isSpeedBoosted: boolean,
+  register?: string,
 ): string {
   const keys = isSpeedBoosted
     ? '{"translation":"string","detectedLanguageName":"string","detectedLanguageCode":"string"}'
-    : '{"translation":"string","detectedLanguageName":"string","detectedLanguageCode":"string","toneAnalysis":"string","suggestions":["string"]}';
+    : '{"translation":"string","detectedLanguageName":"string","detectedLanguageCode":"string","toneAnalysis":"string","suggestions":["string"],"romanization":"string","caution":"string"}';
 
   return [
     'You are a professional multilingual translator.',
@@ -101,12 +106,15 @@ function buildSystemPrompt(
     'Preserve meaning, intent, tone, names, numbers, URLs, and formatting such as line breaks and lists.',
     'Translate slang and idioms by their meaning, not word for word.',
     'Do not add explanations or notes to the translation itself.',
+    ...(register
+      ? [`Use a ${register} register, including the matching pronouns and honorifics of the target language.`]
+      : []),
     sourceLanguage
       ? `The source language is ${sourceLanguage}; do not guess a different one.`
       : 'Detect the source language and return its name and ISO 639-1 code.',
     isSpeedBoosted
       ? 'Do not include analysis or suggestions.'
-      : 'toneAnalysis: one short sentence in English describing the tone of the source text. suggestions: up to 3 alternative ways to phrase the SOURCE text (same language as the source text, with a different tone or wording) that the user can pick and re-translate.',
+      : 'toneAnalysis: one short sentence in English describing the tone of the source text. suggestions: up to 3 alternative ways to phrase the SOURCE text (written ONLY in the language and script of the source text, never in the target language, with a different tone or wording) that the user can pick and re-translate. romanization: the translation written in Latin letters for pronunciation, or an empty string if it already uses them. caution: one gentle sentence in English only if the translation may sound unusually direct or informal for an elder, teacher or client (word it as "may sound", never "is rude"), otherwise an empty string.',
     '',
     'Return ONLY a valid JSON object with exactly these keys:',
     keys,
@@ -182,6 +190,8 @@ function normalizeOutput(
     detectedLanguageCode,
     toneAnalysis: readString(data.toneAnalysis, MAX_TONE_LENGTH) ?? '',
     suggestions,
+    romanization: readString(data.romanization, MAX_TRANSLATION_LENGTH) ?? '',
+    caution: readString(data.caution, 300) ?? '',
   };
 }
 
@@ -207,6 +217,8 @@ export async function translateWithSlang(
   if (!text) throw new GroqFlowError('Translation text cannot be empty.', 400);
   if (!targetLanguage) throw new GroqFlowError('Target language is required.', 400);
 
+  const skipAnalysis = !(parsed.data.analyze ?? !isSpeedBoosted);
+
   const knownSource =
     sourceLanguageRaw && !isAutoDetect(sourceLanguageRaw) ? sourceLanguageRaw : null;
 
@@ -216,11 +228,11 @@ export async function translateWithSlang(
     const completion = await createChatCompletion({
       model,
       messages: [
-        { role: 'system', content: buildSystemPrompt(targetLanguage, knownSource, isSpeedBoosted) },
+        { role: 'system', content: buildSystemPrompt(targetLanguage, knownSource, skipAnalysis, parsed.data.register) },
         { role: 'user', content: `<source_text>\n${text}\n</source_text>` },
       ],
       temperature: 0.2,
-      maxTokens: completionBudget(text.length, isSpeedBoosted),
+      maxTokens: completionBudget(text.length, skipAnalysis),
       json: true,
       deadlineMs: DEADLINE_MS,
     });
@@ -243,7 +255,7 @@ export async function translateWithSlang(
       throw new GroqFlowError('The AI returned an invalid response format.', 502);
     }
 
-    const result = normalizeOutput(json, isSpeedBoosted, knownSource);
+    const result = normalizeOutput(json, skipAnalysis, knownSource);
 
     if (process.env.NODE_ENV !== 'production') {
       // Never log the source text or the translation.

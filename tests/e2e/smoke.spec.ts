@@ -13,6 +13,7 @@ test('home page loads and shows the translator', async ({ page }) => {
 
   // The text tab and its input exist.
   await expect(page.getByRole('tab', { name: 'Text' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Text' }).click();
   await expect(page.getByLabel('Text to translate')).toBeVisible();
 
   expect(pageErrors).toEqual([]);

@@ -1,0 +1,12 @@
+# MeaningIt
+
+> A web app for Indians writing or reading something important in another language.
+
+## What it does
+- Send: say what you need (Hinglish is fine), get a message with a read-back before you share it.
+- Docs: explains a PDF, DOCX or TXT file of up to about 3,000 words.
+- Also translates text, images and live conversations, and has a language tutor.
+
+## Limits
+- Results are AI-generated and can be wrong. Check important details yourself.
+- Scanned documents are not supported in Docs.

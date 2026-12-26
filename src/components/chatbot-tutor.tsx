@@ -91,6 +91,9 @@ type SpeechRecognitionWindow = Window & {
 const MAX_MESSAGE_LENGTH = 2_000;
 const MAX_DISPLAY_MESSAGES = 100;
 // Must stay within the limits enforced by actions.ts.
+// Survives tab switches; gone on reload.
+let savedChat: { key: string; turns: ConversationTurn[] } = { key: '', turns: [] };
+
 const MAX_HISTORY_MESSAGES = 20;
 const MAX_HISTORY_MESSAGE_LENGTH = 1_500;
 
@@ -241,6 +244,7 @@ export const ChatbotTutor = React.memo(function ChatbotTutor({
   const commitConversation = React.useCallback((turns: ConversationTurn[]) => {
     const trimmed = turns.slice(-MAX_DISPLAY_MESSAGES);
     conversationRef.current = trimmed;
+    savedChat.turns = trimmed;
     setConversation(trimmed);
   }, []);
 
@@ -368,6 +372,16 @@ export const ChatbotTutor = React.memo(function ChatbotTutor({
     } catch {
       // Recognition may already have ended.
     }
+
+    const key = `${isPrivate}|${targetLanguageName}`;
+    if (savedChat.key === key && savedChat.turns.length) {
+      // Drop a message whose reply was lost when the tab closed.
+      const turns = savedChat.turns.at(-1)?.role === 'user' ? savedChat.turns.slice(0, -1) : savedChat.turns;
+      idCounterRef.current = turns.at(-1)?.id ?? 0;
+      commitConversation(turns);
+      return;
+    }
+    savedChat = { key, turns: [] };
 
     commitConversation([
       {
@@ -567,7 +581,7 @@ export const ChatbotTutor = React.memo(function ChatbotTutor({
   /* -------------------------------- Render ------------------------------- */
 
   return (
-    <Card className="flex h-[65vh] w-full flex-col">
+    <Card className="flex h-[65svh] w-full flex-col">
       <ScrollArea className="flex-1 p-4">
         <div
           className="space-y-6"

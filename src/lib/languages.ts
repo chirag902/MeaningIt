@@ -71,6 +71,7 @@ export const languages: readonly Language[] = [
   { name: "Hawaiian", code: "haw-US" },
   { name: "Hebrew", code: "he-IL" },
   { name: "Hindi", code: "hi-IN", nativeName: "हिन्दी" },
+  { name: "Hinglish", code: "hi-Latn", nativeName: "Hinglish" },
   { name: "Hmong", code: "hmn-CN" },
   { name: "Hungarian", code: "hu-HU" },
   { name: "Icelandic", code: "is-IS" },

@@ -26,7 +26,7 @@ const config: Config = {
     extend: {
       /* Typography */
       fontFamily: {
-        sans: ['var(--font-sans)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        sans: ['var(--font-sans)', 'var(--font-indic)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         display: ['var(--font-display)', 'ui-serif', 'Georgia', 'serif'],
         code: [
           'ui-monospace',
@@ -97,6 +97,11 @@ const config: Config = {
       },
 
       boxShadow: {
+        sm: '0 1px 2px 0 hsl(var(--shadow) / 0.06)',
+        DEFAULT: '0 1px 3px 0 hsl(var(--shadow) / 0.1), 0 1px 2px -1px hsl(var(--shadow) / 0.1)',
+        md: '0 4px 6px -1px hsl(var(--shadow) / 0.1), 0 2px 4px -2px hsl(var(--shadow) / 0.1)',
+        lg: '0 10px 15px -3px hsl(var(--shadow) / 0.1), 0 4px 6px -4px hsl(var(--shadow) / 0.1)',
+        xl: '0 20px 25px -5px hsl(var(--shadow) / 0.1), 0 8px 10px -6px hsl(var(--shadow) / 0.1)',
         soft: '0 2px 12px hsl(var(--shadow) / 0.06)',
         card: '0 8px 30px hsl(var(--shadow) / 0.10)',
         elevated: '0 16px 40px hsl(var(--shadow) / 0.14)',
