@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Mic, Loader2, User, Bot, Languages, Square, Volume2 } from 'lucide-react';
+import { Mic, Loader2, User, Languages, Square, Volume2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
@@ -81,7 +81,7 @@ const SpeakerPanel = React.memo(function SpeakerPanel({
         {speaker === 'user1' ? (
           <User className="h-6 w-6 text-primary" aria-hidden="true" />
         ) : (
-          <Bot className="h-6 w-6 text-live" aria-hidden="true" />
+          <User className="h-6 w-6 text-live" aria-hidden="true" />
         )}
 
         <span className="text-lg font-semibold">{name}</span>
@@ -154,6 +154,9 @@ const TurnCard = React.memo(function TurnCard({ turn, onPlay }: TurnCardProps) {
 /* Component                                                                  */
 /* -------------------------------------------------------------------------- */
 
+// Survives tab switches; gone on reload.
+let savedTurns: ConversationTurn[] = [];
+
 export const LiveTranslator = React.memo(function LiveTranslator({
   lang1,
   lang2,
@@ -161,13 +164,16 @@ export const LiveTranslator = React.memo(function LiveTranslator({
   const { toast } = useToast();
   const { speak } = useSpeak();
 
-  const [conversation, setConversation] = React.useState<ConversationTurn[]>([]);
+  const [conversation, setConversation] = React.useState<ConversationTurn[]>(savedTurns);
+  React.useEffect(() => {
+    savedTurns = conversation;
+  }, [conversation]);
   const [activeSpeaker, setActiveSpeaker] = React.useState<Speaker | null>(null);
   const [isProcessing, setIsProcessing] = React.useState(false);
 
   const mountedRef = React.useRef(true);
   const requestIdRef = React.useRef(0);
-  const idCounterRef = React.useRef(0);
+  const idCounterRef = React.useRef(savedTurns.at(-1)?.id ?? 0);
   const isProcessingRef = React.useRef(false);
   const activeSpeakerRef = React.useRef<Speaker | null>(null);
   const conversationEndRef = React.useRef<HTMLDivElement | null>(null);
@@ -386,10 +392,26 @@ export const LiveTranslator = React.memo(function LiveTranslator({
   /* -------------------------------- Render ------------------------------- */
 
   const busy = isProcessing;
+  const [faceToFace, setFaceToFace] = React.useState(false);
+  /** What the other person last said, in this listener's language. */
+  const heardBy = (listener: Speaker) =>
+    conversation.filter((t) => t.speaker !== listener).at(-1)?.translatedText;
 
   return (
     <div className="flex flex-col gap-4">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="self-end md:hidden"
+        aria-pressed={faceToFace}
+        onClick={() => setFaceToFace((on) => !on)}
+      >
+        {faceToFace ? 'Exit face to face' : 'Face to face'}
+      </Button>
+
       <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2">
+        <div className="min-w-0">
         <SpeakerPanel
           speaker="user1"
           langCode={lang1}
@@ -397,7 +419,13 @@ export const LiveTranslator = React.memo(function LiveTranslator({
           disabled={!isSpeechSupported || busy || (isListening && listeningSpeaker !== 'user1')}
           onToggle={handleToggleListen}
         />
+          {faceToFace && heardBy('user1') && (
+            <p className="mt-3 break-words text-center text-2xl md:hidden" dir="auto">{heardBy('user1')}</p>
+          )}
+        </div>
 
+        {/* Turned around so the person across the table can read it. */}
+        <div className={faceToFace ? 'order-first min-w-0 rotate-180 md:order-none md:rotate-0' : 'min-w-0'}>
         <SpeakerPanel
           speaker="user2"
           langCode={lang2}
@@ -405,6 +433,10 @@ export const LiveTranslator = React.memo(function LiveTranslator({
           disabled={!isSpeechSupported || busy || (isListening && listeningSpeaker !== 'user2')}
           onToggle={handleToggleListen}
         />
+          {faceToFace && heardBy('user2') && (
+            <p className="mt-3 break-words text-center text-2xl md:hidden" dir="auto">{heardBy('user2')}</p>
+          )}
+        </div>
       </div>
 
       {/* Conversation history */}
@@ -441,7 +473,7 @@ export const LiveTranslator = React.memo(function LiveTranslator({
         </div>
 
         <div
-          className="max-h-[40vh] space-y-4 overflow-y-auto p-4"
+          className="max-h-[40svh] space-y-4 overflow-y-auto p-4"
           aria-live="polite"
           aria-label="Live translation history"
         >

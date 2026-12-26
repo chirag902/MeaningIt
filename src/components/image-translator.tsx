@@ -2,7 +2,9 @@
 
 import * as React from 'react';
 
-import { Camera, CheckCircle2, Info, Loader2, RefreshCw, Upload } from 'lucide-react';
+import { Camera, CheckCircle2, Copy, Loader2, RefreshCw, Upload, Volume2 } from 'lucide-react';
+import { reflow } from '@/lib/reflow';
+import { useSpeak } from '@/hooks/use-speak';
 
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
@@ -250,6 +252,7 @@ export const ImageTranslator = React.memo(function ImageTranslator({
     toastRef.current = toast;
   }, [toast]);
 
+  const { speak, isSpeaking } = useSpeak();
   const targetLanguageName = React.useMemo(
     () => getTargetLanguageName(targetLang),
     [targetLang],
@@ -497,7 +500,7 @@ export const ImageTranslator = React.memo(function ImageTranslator({
           throw new Error('The translation came back empty. Please try again.');
         }
 
-        setTranslatedText(finalTranslation);
+        setTranslatedText(reflow(finalTranslation));
         setProcessingStage('complete');
         onTranslateSuccess();
       } catch (error: unknown) {
@@ -597,6 +600,32 @@ export const ImageTranslator = React.memo(function ImageTranslator({
     },
     [runTranslation],
   );
+  // Paste a screenshot while this tab is open.
+  React.useEffect(() => {
+    const onPaste = (event: ClipboardEvent | DragEvent) => {
+      const data = 'clipboardData' in event ? event.clipboardData : event.dataTransfer;
+      const file = Array.from(data?.files ?? []).find((f) => ACCEPTED_IMAGE_TYPES.includes(f.type));
+      if (!file || isProcessing) return;
+      event.preventDefault();
+      void runTranslation(async () => {
+        setProcessingStage('preprocessing');
+        return fileToOptimizedDataUri(file);
+      });
+    };
+    // Without this the browser opens a dropped file instead of handing it over.
+    const allowDrop = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+    };
+    document.addEventListener('paste', onPaste);
+    document.addEventListener('drop', onPaste);
+    document.addEventListener('dragover', allowDrop);
+    return () => {
+      document.removeEventListener('paste', onPaste);
+      document.removeEventListener('drop', onPaste);
+      document.removeEventListener('dragover', allowDrop);
+    };
+  }, [isProcessing, runTranslation]);
+
   // ---------------------------------------------------------------------------
   // Clear translation
   // ---------------------------------------------------------------------------
@@ -617,13 +646,9 @@ export const ImageTranslator = React.memo(function ImageTranslator({
 
   return (
     <div className="flex w-full flex-col items-center gap-4">
-      <Alert className="w-full border-primary/20 bg-primary/5">
-        <Info className="h-4 w-4 text-primary" />
-        <AlertTitle>Get Better Image Translations</AlertTitle>
-        <AlertDescription className="text-xs leading-relaxed">
-        Place the text inside the viewfinder corners and hold the camera steady. Dark text on a plain, light background works best. Hold steady in good light and avoid glare.
-        </AlertDescription>
-      </Alert>
+      <p className="text-center text-sm text-muted-foreground">
+        Fit the text inside the corners. Good light, no glare. You can also paste or drop a screenshot.
+      </p>
 
       <div className="relative aspect-video w-full max-w-md overflow-hidden rounded-xl border bg-muted shadow-sm">
         <video
@@ -778,10 +803,33 @@ export const ImageTranslator = React.memo(function ImageTranslator({
           <Textarea
             value={translatedText}
             onChange={(event) => setTranslatedText(event.target.value)}
-            className="min-h-32 resize-y bg-muted/50 leading-relaxed"
+            className="max-h-[28rem] min-h-32 resize-y bg-muted/50 text-lg leading-relaxed [field-sizing:content]"
             aria-label={`Translated text in ${targetLanguageName}`}
             spellCheck={false}
+            dir="auto"
+            lang={targetLang}
           />
+          <div className="mt-2 flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void navigator.clipboard?.writeText(translatedText).catch(() => {})}
+            >
+              <Copy className="mr-2 h-4 w-4" aria-hidden="true" />
+              Copy
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isSpeaking}
+              onClick={() => void speak({ text: translatedText, lang: targetLang })}
+            >
+              <Volume2 className="mr-2 h-4 w-4" aria-hidden="true" />
+              Listen
+            </Button>
+          </div>
         </div>
       )}
     </div>

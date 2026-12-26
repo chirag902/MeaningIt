@@ -44,13 +44,17 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
+    // 'log' stays: src/lib/logger.ts writes the server's info logs with it.
+    compiler: {
+      removeConsole:
+        process.env.NODE_ENV === 'production' ? { exclude: ['error', 'warn', 'log'] } : false,
+    },
+  allowedDevOrigins: ['**.cloudworkstations.dev'],
 
   typescript: {
     ignoreBuildErrors: allowBuildErrors,
   },
-  eslint: {
-    ignoreDuringBuilds: allowBuildErrors,
-  },
+
 
   images: {
     remotePatterns: [

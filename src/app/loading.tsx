@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function Loading() {
   return (
     <main
-      className="flex min-h-screen w-full flex-col items-center bg-background px-4 py-6 sm:px-6 lg:px-8"
+      className="flex min-h-svh w-full flex-col items-center bg-background px-4 py-6 sm:px-6 lg:px-8"
       aria-busy="true"
       aria-label="Loading MeaningIt"
     >

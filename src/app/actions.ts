@@ -241,6 +241,9 @@ export type TranslateWithSlangInput = {
   sourceLanguage: string;
   targetLanguage: string;
   isSpeedBoosted?: boolean;
+  isPrivate?: boolean;
+  analyze?: boolean;
+  register?: 'casual' | 'respectful' | 'formal';
 };
 
 const TranslateSchema = z.object({
@@ -250,6 +253,9 @@ const TranslateSchema = z.object({
   sourceLanguage: languageField('Source language is required.'),
   targetLanguage: languageField('Target language is required.'),
   isSpeedBoosted: z.boolean().optional(),
+  isPrivate: z.boolean().optional(),
+  analyze: z.boolean().optional(),
+  register: z.enum(['casual', 'respectful', 'formal']).optional(),
 });
 
 export type HandleTranslationResult =
@@ -260,6 +266,8 @@ export type HandleTranslationResult =
       detectedLanguageCode?: string;
       toneAnalysis?: string;
       suggestions: string[];
+      romanization?: string;
+      caution?: string;
     }
   | ActionFailure;
 
@@ -305,13 +313,15 @@ export type HandleTranslationResult =
   
       // Cache only short texts. Long texts rarely repeat and cost more to store.
       const out: TranslateWithSlangOutput =
-        validated.text.length <= 1_000
+        !validated.isPrivate && validated.text.length <= 1_000
           ? await cachedJson(
               cacheKey(
                 'translate',
                 validated.sourceLanguage.toLowerCase(),
                 validated.targetLanguage.toLowerCase(),
                 String(validated.isSpeedBoosted ?? false),
+                String(validated.analyze ?? ''),
+                validated.register ?? '',
                 validated.text,
               ),
               24 * 60 * 60,
@@ -326,6 +336,8 @@ export type HandleTranslationResult =
         detectedLanguageCode: out.detectedLanguageCode,
         toneAnalysis: out.toneAnalysis,
         suggestions: out.suggestions ?? [],
+        romanization: out.romanization,
+        caution: out.caution,
       };
     } catch (error: unknown) {
       return toFailure('handleTranslation', requestId, error, 'Translation failed. Please try again.');
