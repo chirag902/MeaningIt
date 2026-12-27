@@ -4,7 +4,7 @@
 
 **Know what they’ll hear before you send it.**
 
-Write important messages in another language with a read-back before sharing, and get plain summaries of documents you receive.
+Write important messages in another language with a read-back before sharing, and get plain but correct summaries of documents you receive.
 
 [Live link: https://meaning-it.vercel.app/]
 
